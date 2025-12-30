@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Valentine’s Quest</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin:0; font-family: system-ui, -apple-system, Arial, sans-serif; background:#0b0f19; color:#fff; }
+    .wrap { display:grid; place-items:center; min-height:100vh; padding:16px; }
+    .card { width:min(980px, 100%); border:1px solid rgba(255,255,255,.12); border-radius:18px;
+            background:rgba(255,255,255,.05); box-shadow: 0 14px 50px rgba(0,0,0,.35); overflow:hidden; }
+    header { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:12px 14px; }
+    .title { font-weight:900; letter-spacing:.2px; }
+    .hud { display:flex; gap:12px; align-items:center; font-size:14px; color:rgba(255,255,255,.82); flex-wrap:wrap; }
+    canvas { display:block; width:100%; height:auto; background: #0b0f19; }
+    .help { padding:10px 14px 14px; color:rgba(255,255,255,.75); font-size:13px; line-height:1.35; }
+    kbd { background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.18); padding:2px 6px; border-radius:8px; font-weight:800; }
+    .hudBtn{
+      border:1px solid rgba(255,255,255,.16);
+      background:rgba(255,255,255,.08);
+      color:#fff;
+      border-radius:12px;
+      padding:6px 10px;
+      font-weight:900;
+      cursor:pointer;
+    }
+    .hudBtn:active{ transform: scale(.98); }
+
+    /* Mobile controls */
+    .controls {
+      display:none;
+      position: fixed;
+      left: 0; right: 0; bottom: 10px;
+      padding: 10px 14px;
+      gap: 10px;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .controls .cluster { display:flex; gap:10px; pointer-events:auto; }
+    .btn {
+      width:64px; height:64px; border-radius:16px;
+      border:1px solid rgba(255,255,255,.16);
+      background:rgba(255,255,255,.08);
+      color:#fff; font-weight:900; font-size:20px;
+      display:grid; place-items:center;
+      user-select:none; -webkit-user-select:none;
+      touch-action:none;
+    }
+    .btn:active { transform: scale(.98); }
+    @media (hover: none) and (pointer: coarse) { .controls { display:flex; } }
+
+    /* Overlays */
+    .overlay {
+      position: fixed; inset: 0;
+      display:none;
+      background: rgba(0,0,0,.72);
+      backdrop-filter: blur(6px);
+      align-items: center; justify-content: center;
+      padding: 18px;
+      z-index: 30;
+    }
+    .overlay .modal {
+      width: min(640px, 100%);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 20px;
+      background: rgba(20, 26, 44, .92);
+      padding: 18px;
+      box-shadow: 0 18px 60px rgba(0,0,0,.55);
+      text-align:center;
+    }
+    .modal h1 { margin: 6px 0 10px; font-size: 28px; }
+    .modal p { margin: 0 0 14px; color: rgba(255,255,255,.84); line-height:1.4; }
+    .modal .sub { font-size: 14px; color: rgba(255,255,255,.76); margin-bottom:10px; }
+    .modal .actions { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+    .modal button {
+      flex:1;
+      border:0; border-radius: 14px;
+      padding: 12px 14px;
+      font-weight: 900;
+      cursor:pointer;
+      background: #ff3b7a;
+      color:#fff;
+      min-width: 160px;
+    }
+    .modal button.secondary { background: rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.14); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <div class="title">Valentine’s Quest 🍄✨</div>
+        <div class="hud">
+          <div>Tickets: <span id="coins">0</span>/<span id="coinsTotal">0</span></div>
+          <div>Time: <span id="time">0</span>s</div>
+          <button id="restartBtn" class="hudBtn" type="button">Restart</button>
+        </div>
+      </header>
+
+      <canvas id="game" width="960" height="540"></canvas>
+
+      <div class="help">
+        Controls: <kbd>←</kbd>/<kbd>→</kbd> move, <kbd>Space</kbd> jump. Collect tickets and touch the <strong>flagpole</strong> to reveal the destination.
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile controls -->
+  <div class="controls" aria-hidden="true">
+    <div class="cluster">
+      <div class="btn" id="left">←</div>
+      <div class="btn" id="right">→</div>
+    </div>
+    <div class="cluster">
+      <div class="btn" id="jump">⤒</div>
+    </div>
+  </div>
+
+  <!-- START overlay -->
+  <div class="overlay" id="startOverlay" style="display:flex;">
+    <div class="modal">
+      <div class="sub">A tiny platform quest • by train</div>
+      <h1>All aboard? 🚆❤️</h1>
+      <p>Run and jump across the level. Grab the tickets. Touch the <strong>flagpole</strong> at the end to reveal where the train is taking you.</p>
+      <div class="actions">
+        <button class="secondary" id="how">How to play</button>
+        <button id="startBtn">START</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WIN overlay -->
+  <div class="overlay" id="winOverlay">
+    <div class="modal">
+      <div class="sub">🏁 Flag claimed • 🚆 Destination revealed</div>
+      <h1>Trip Unlocked ❤️</h1>
+      <p>Look at the flag banner 😉</p>
+      <div class="actions">
+        <button class="secondary" id="playAgain">Play Again</button>
+        <button id="closeWin">Yay</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // =========================
+  // ✅ DESTINATION REVEAL
+  // =========================
+  const DESTINATION = "American Dream (NJ)";
+  const DEST_NOTE   = "Water Park + Theme Park 🎢💦";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+
+  const GRAVITY = 0.55;
+
+  const startOverlay = document.getElementById("startOverlay");
+  const startBtn = document.getElementById("startBtn");
+  const howBtn = document.getElementById("how");
+  const winOverlay = document.getElementById("winOverlay");
+  const playAgainBtn = document.getElementById("playAgain");
+  const closeWinBtn = document.getElementById("closeWin");
+  const restartBtn = document.getElementById("restartBtn");
+
+  let gameState = "start";
+
+  const platforms = [
+    {x: 0,   y: 480, w: 2400, h: 60},
+    {x: 200, y: 405, w: 160,  h: 18},
+    {x: 420, y: 350, w: 190,  h: 18},
+    {x: 660, y: 300, w: 160,  h: 18},
+    {x: 840, y: 390, w: 140,  h: 18},
+    {x: 1040,y: 335, w: 170,  h: 18},
+    {x: 1260,y: 270, w: 200,  h: 18},
+    {x: 1520,y: 360, w: 150,  h: 18},
+    {x: 1760,y: 320, w: 170,  h: 18},
+    {x: 1960,y: 380, w: 160,  h: 18},
+  ];
+
+  const coins = [
+    {x: 240, y: 375, r: 8, taken:false},
+    {x: 290, y: 375, r: 8, taken:false},
+    {x: 505, y: 320, r: 8, taken:false},
+    {x: 565, y: 320, r: 8, taken:false},
+    {x: 720, y: 270, r: 8, taken:false},
+    {x: 880, y: 360, r: 8, taken:false},
+    {x: 1120,y: 305, r: 8, taken:false},
+    {x: 1320,y: 240, r: 8, taken:false},
+    {x: 1560,y: 330, r: 8, taken:false},
+    {x: 1800,y: 290, r: 8, taken:false},
+  ];
+  document.getElementById("coinsTotal").textContent = coins.length;
+
+  const flagpole = {
+    x: 2240, y: 220,
+    poleW: 8, poleH: 260,
+    baseW: 64, baseH: 22,
+    flagX: 2250, flagY: 230, flagW: 280, flagH: 120,
+    revealed: false,
+    revealTime: 0
+  };
+
+  const player = {
+    x: 80, y: 200,
+    w: 28, h: 34,
+    vx: 0, vy: 0,
+    onGround: false,
+    facing: 1,
+    runPhase: 0
+  };
+
+  const cam = { x: 0 };
+  const MAX_CAM = 1500;
+
+  const keys = { left:false, right:false, jump:false };
+
+  let startTime = performance.now();
+  let ticketCount = 0;
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") keys.left = true;
+    if (e.key === "ArrowRight") keys.right = true;
+    if (e.key === " " || e.key === "ArrowUp") keys.jump = true;
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "ArrowLeft") keys.left = false;
+    if (e.key === "ArrowRight") keys.right = false;
+    if (e.key === " " || e.key === "ArrowUp") keys.jump = false;
+  });
+
+  function bindHold(el, prop) {
+    const on = (e) => { e.preventDefault(); keys[prop] = true; };
+    const off = (e) => { e.preventDefault(); keys[prop] = false; };
+    el.addEventListener("pointerdown", on);
+    el.addEventListener("pointerup", off);
+    el.addEventListener("pointercancel", off);
+    el.addEventListener("pointerleave", off);
+  }
+  bindHold(document.getElementById("left"), "left");
+  bindHold(document.getElementById("right"), "right");
+  document.getElementById("jump").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    keys.jump = true;
+    setTimeout(() => (keys.jump = false), 120);
+  });
+
+  function startGame() {
+    gameState = "play";
+    startOverlay.style.display = "none";
+    winOverlay.style.display = "none";
+    startTime = performance.now();
+  }
+  function winGame() {
+    gameState = "win";
+    winOverlay.style.display = "flex";
+  }
+  function reset(toStart=false) {
+    player.x = 80; player.y = 200;
+    player.vx = 0; player.vy = 0;
+    player.onGround = false;
+    player.facing = 1;
+    player.runPhase = 0;
+
+    cam.x = 0;
+
+    coins.forEach(c => c.taken = false);
+    ticketCount = 0;
+    document.getElementById("coins").textContent = "0";
+
+    startTime = performance.now();
+
+    flagpole.revealed = false;
+    flagpole.revealTime = 0;
+
+    gameState = toStart ? "start" : "play";
+    startOverlay.style.display = (gameState === "start") ? "flex" : "none";
+    winOverlay.style.display = "none";
+  }
+
+  startBtn.addEventListener("click", startGame);
+  howBtn.addEventListener("click", () => {
+    alert("Move: Left/Right (or buttons) • Jump: Space (or ⤒). Collect tickets and touch the flagpole to reveal the trip!");
+  });
+  playAgainBtn.addEventListener("click", () => reset(false));
+  closeWinBtn.addEventListener("click", () => winOverlay.style.display = "none");
+  restartBtn.addEventListener("click", () => reset(false));
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x &&
+           a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  function wrapLines(ctx, text, maxWidth) {
+    const words = String(text).split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = "";
+    for (const w of words) {
+      const test = line ? line + " " + w : w;
+      if (ctx.measureText(test).width <= maxWidth) line = test;
+      else { if (line) lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+  function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
+    const lines = wrapLines(ctx, text, maxWidth).slice(0, maxLines);
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x, y + i * lineHeight);
+    return lines.length;
+  }
+
+  function update(dt) {
+    if (gameState !== "play") return;
+
+    const seconds = Math.floor((performance.now() - startTime) / 1000);
+    document.getElementById("time").textContent = String(seconds);
+
+    const accel = 0.018 * dt;
+    const maxV = 3.2;
+
+    if (keys.left) player.vx -= accel;
+    if (keys.right) player.vx += accel;
+    if (!keys.left && !keys.right) player.vx *= 0.86;
+
+    player.vx = clamp(player.vx, -maxV, maxV);
+
+    if (player.vx < -0.15) player.facing = -1;
+    else if (player.vx > 0.15) player.facing = 1;
+
+    if (keys.jump && player.onGround) {
+      player.vy = -11.5;
+      player.onGround = false;
+    }
+
+    player.vy += GRAVITY;
+
+    player.x += player.vx;
+    player.y += player.vy;
+
+    player.x = clamp(player.x, 0, 2360);
+
+    player.onGround = false;
+    for (const p of platforms) {
+      const a = { x: player.x, y: player.y, w: player.w, h: player.h };
+      const b = { x: p.x, y: p.y, w: p.w, h: p.h };
+
+      if (rectsOverlap(a, b)) {
+        if (player.vy > 0 && (player.y + player.h - player.vy) <= p.y + 2) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.onGround = true;
+        } else if (player.vy < 0 && (player.y - player.vy) >= p.y + p.h - 2) {
+          player.y = p.y + p.h;
+          player.vy = 0.6;
+        } else {
+          if (player.x + player.w/2 < p.x + p.w/2) player.x = p.x - player.w;
+          else player.x = p.x + p.w;
+          player.vx *= 0.2;
+        }
+      }
+    }
+
+    if (player.y > H + 220) reset(false);
+
+    for (const c of coins) {
+      if (c.taken) continue;
+      const px = player.x + player.w/2, py = player.y + player.h/2;
+      const dist2 = (px - c.x)*(px - c.x) + (py - c.y)*(py - c.y);
+      if (dist2 < (c.r + 14)*(c.r + 14)) {
+        c.taken = true;
+        ticketCount++;
+        document.getElementById("coins").textContent = String(ticketCount);
+      }
+    }
+
+    const targetCam = player.x - W * 0.35;
+    cam.x = clamp(targetCam, 0, MAX_CAM);
+
+    if (player.onGround && Math.abs(player.vx) > 0.4) {
+      player.runPhase += dt * 0.018 * Math.min(2.2, Math.abs(player.vx));
+    } else {
+      player.runPhase *= 0.92;
+    }
+
+    const poleRect = { x: flagpole.x - 2, y: flagpole.y, w: flagpole.poleW + 14, h: flagpole.poleH };
+    const plyRect  = { x: player.x, y: player.y, w: player.w, h: player.h };
+
+    if (!flagpole.revealed && rectsOverlap(plyRect, poleRect)) {
+      flagpole.revealed = true;
+      flagpole.revealTime = 0;
+      setTimeout(() => { if (gameState === "play") winGame(); }, 900);
+    }
+
+    if (flagpole.revealed) flagpole.revealTime += dt;
+  }
+
+  // =========================
+  // Background with train that fades OUT as you reach American Dream
+  // =========================
+    function drawDCSilhouette(x, y, alpha=1) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = "rgba(0,0,0,.90)";
+
+    // --- Capitol building base ---
+    ctx.fillRect(x + 10, y + 60, 210, 22);   // long base
+    ctx.fillRect(x + 60, y + 35, 110, 25);   // middle section
+    ctx.fillRect(x + 90, y + 18, 50, 18);    // upper section
+
+    // --- Capitol dome ---
+    ctx.beginPath();
+    ctx.arc(x + 115, y + 18, 26, Math.PI, 0); // dome top
+    ctx.fill();
+
+    // Dome detail (little spire)
+    ctx.fillRect(x + 112, y - 10, 6, 12);
+    ctx.fillRect(x + 110, y - 16, 10, 6);
+
+    // --- Washington Monument ---
+    // Tall skinny obelisk to the right of the Capitol
+    ctx.fillRect(x + 260, y - 20, 14, 105);
+
+    // Monument tip
+    ctx.beginPath();
+    ctx.moveTo(x + 260, y - 20);
+    ctx.lineTo(x + 267, y - 35);
+    ctx.lineTo(x + 274, y - 20);
+    ctx.closePath();
+    ctx.fill();
+
+    // --- A couple extra buildings for skyline depth ---
+    ctx.fillRect(x + 310, y + 45, 80, 40);
+    ctx.fillRect(x + 405, y + 30, 60, 55);
+
+    ctx.restore();
+    }
+
+
+    function drawTrainTrackForeground() {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = "rgba(0,0,0,.9)";
+        const y = 458;
+        ctx.fillRect(0, y, W, 6);
+        ctx.fillRect(0, y+18, W, 6);
+        ctx.globalAlpha = 0.35;
+        for (let x = 0; x < W; x += 28) {
+        ctx.fillRect((x + (cam.x * 1.2) % 28), y+6, 14, 12);
+        }
+        ctx.restore();
+    }
+
+  function drawTrainPassing(alpha, travelP) {
+    if (alpha <= 0.01) return;
+
+    const baseY = 330;
+    const wobble = Math.sin((performance.now()/500)) * 10;
+    const trainX = (W * 0.65) + wobble;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(0,0,0,.90)";
+
+    // small motion forward while traveling
+    const drift = (travelP - 0.5) * 30;
+
+    for (let i = 0; i < 3; i++) {
+      const x = trainX + i * 135 + drift;
+      ctx.fillRect(x, baseY, 120, 46);
+      ctx.fillRect(x + 10, baseY + 10, 22, 12);
+      ctx.fillRect(x + 38, baseY + 10, 22, 12);
+      ctx.fillRect(x + 66, baseY + 10, 22, 12);
+      ctx.fillRect(x + 94, baseY + 10, 16, 12);
+      ctx.fillRect(x + 18, baseY + 46, 18, 6);
+      ctx.fillRect(x + 80, baseY + 46, 18, 6);
+    }
+    ctx.fillRect(trainX - 90 + drift, baseY + 8, 80, 38);
+    ctx.fillRect(trainX - 108 + drift, baseY + 18, 18, 28);
+
+    ctx.globalAlpha = alpha * 0.6;
+    ctx.fillStyle = "rgba(255,255,255,.65)";
+    ctx.fillRect(trainX - 110 + drift, baseY + 22, 10, 10);
+
+    ctx.restore();
+  }
+
+  function drawAmericanDreamScene(baseX, baseY, t, strong=false) {
+    const a = strong ? 1 : 0.9;
+
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.fillStyle = "rgba(0,0,0,.92)";
+    ctx.fillRect(baseX + 0, baseY + 35, 460, 120);
+    ctx.fillRect(baseX + 22, baseY + 62, 416, 72);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= (0.22 + 0.38 * t) * a;
+    ctx.fillStyle = "#6aa8ff";
+    for (let i = 0; i < 18; i++) {
+      ctx.fillRect(baseX + 34 + i * 22, baseY + 82, 12, 4);
+      ctx.fillRect(baseX + 34 + i * 22, baseY + 104, 12, 4);
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= (0.15 + 0.75 * t) * a;
+    ctx.fillStyle = "rgba(255,255,255,.90)";
+    ctx.font = strong ? "900 16px system-ui, -apple-system, Arial" : "900 14px system-ui, -apple-system, Arial";
+    ctx.fillText("AMERICAN DREAM", baseX + 150, baseY + 74);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= a * 0.85;
+    ctx.strokeStyle = "rgba(0,0,0,.95)";
+    ctx.lineWidth = strong ? 6 : 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(baseX + 10,  baseY + 80);
+    ctx.quadraticCurveTo(baseX + 110, baseY + 10, baseX + 210, baseY + 80);
+    ctx.quadraticCurveTo(baseX + 280, baseY + 145, baseX + 370, baseY + 70);
+    ctx.quadraticCurveTo(baseX + 410, baseY + 20, baseX + 455, baseY + 60);
+    ctx.stroke();
+    ctx.lineWidth = strong ? 4 : 3;
+    for (let i = 0; i < 11; i++) {
+      const x = baseX + 32 + i * 40;
+      ctx.beginPath();
+      ctx.moveTo(x, baseY + 155);
+      ctx.lineTo(x, baseY + 88 - (i % 2) * 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= a * (0.30 + 0.45 * t);
+    ctx.strokeStyle = "#2dd46f";
+    ctx.lineWidth = strong ? 10 : 8;
+    ctx.beginPath();
+    ctx.moveTo(baseX + 310, baseY + 48);
+    ctx.bezierCurveTo(baseX + 330, baseY + 20, baseX + 390, baseY + 30, baseX + 410, baseY + 62);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ff7a18";
+    ctx.beginPath();
+    ctx.moveTo(baseX + 330, baseY + 58);
+    ctx.bezierCurveTo(baseX + 350, baseY + 36, baseX + 405, baseY + 48, baseX + 430, baseY + 78);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = 0.14 * t;
+    ctx.fillStyle = "#6aa8ff";
+    ctx.fillRect(0, 395, W, 55);
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    const p = clamp(cam.x / MAX_CAM, 0, 1);
+
+    const dcT  = 1 - smoothstep((p - 0.00) / 0.45);
+    const travelT = smoothstep((p - 0.20) / 0.45) * (1 - smoothstep((p - 0.68) / 0.28)); // 0..1..0
+    const adT  = smoothstep((p - 0.65) / 0.35);
+
+    // Train alpha fades OUT as American Dream comes in
+    // (and also naturally ends after the "travel" phase)
+    const trainAlpha = (0.18 + 0.32 * travelT) * (1 - adT);
+
+
+    // Night → Day gradient based on progress
+    
+
+    const prog = clamp(cam.x / MAX_CAM, 0, 1); // progress through level
+
+    const topColor = {
+    r: Math.floor(lerp(18, 135, prog)),
+    g: Math.floor(lerp(24, 206, prog)),
+    b: Math.floor(lerp(48, 235, prog))
+    };
+
+    const midColor = {
+    r: Math.floor(lerp(64, 191, prog)),
+    g: Math.floor(lerp(72, 233, prog)),
+    b: Math.floor(lerp(128, 255, prog))
+    };
+
+    const bottomColor = {
+    r: Math.floor(lerp(12, 234, prog)),
+    g: Math.floor(lerp(18, 246, prog)),
+    b: Math.floor(lerp(36, 255, prog))
+    };
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, `rgb(${topColor.r},${topColor.g},${topColor.b})`);
+    grad.addColorStop(0.6, `rgb(${midColor.r},${midColor.g},${midColor.b})`);
+    grad.addColorStop(1, `rgb(${bottomColor.r},${bottomColor.g},${bottomColor.b})`);
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+
+    ctx.save();
+    ctx.globalAlpha = 0.22 * dcT;
+    ctx.fillStyle = "#ffb07a";
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = 0.18 * adT;
+    ctx.fillStyle = "#58a6ff";
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = 0.18 * (1 - adT * 0.35);
+    ctx.fillStyle = "#fff";
+
+    for (let i = 0; i < 70; i++) {
+      const sx = (i * 173) % W;
+      const sy = (i * 97) % (H - 140);
+      ctx.fillRect(sx, sy, 2, 2);
+    }
+    ctx.restore();
+
+    const farX  = -cam.x * 0.10;
+    const midX2 = -cam.x * 0.20;
+
+    ctx.save();
+    ctx.translate(farX, 0);
+    ctx.globalAlpha = 0.26;
+    if (dcT > 0.02) drawDCSilhouette(120, 320, 0.9);
+    if (adT > 0.02) drawAmericanDreamScene(560, 310, adT, false);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(midX2, 0);
+    ctx.globalAlpha = 0.55;
+    if (dcT > 0.02) drawDCSilhouette(90, 350, 1);
+    if (adT > 0.02) drawAmericanDreamScene(520, 340, adT, true);
+    ctx.restore();
+
+    // ✅ Train only during travel, and fades out as you arrive
+    drawTrainPassing(trainAlpha, travelT);
+
+    // Tracks always visible (since you're "riding" the train theme)
+    drawTrainTrackForeground();
+  }
+
+  function drawPlatforms() {
+    for (const p of platforms) {
+      ctx.fillStyle = "#2a1f16";
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = "#2dd46f";
+      ctx.fillRect(p.x, p.y, p.w, 6);
+      ctx.fillStyle = "rgba(255,255,255,.10)";
+      ctx.fillRect(p.x, p.y+6, p.w, 2);
+    }
+  }
+
+  function drawTickets() {
+    for (const c of coins) {
+      if (c.taken) continue;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.fillStyle = "#ffd35a";
+      ctx.fillRect(-c.r-2, -c.r, (c.r*2)+4, c.r*2);
+      ctx.clearRect(-c.r-2, -c.r+4, 4, 4);
+      ctx.clearRect(c.r-2, -c.r+4, 4, 4);
+      ctx.fillStyle = "rgba(255,255,255,.35)";
+      ctx.fillRect(-c.r, -c.r+2, (c.r*2), 3);
+      ctx.restore();
+    }
+  }
+
+  function drawFlagpole() {
+    ctx.fillStyle = "#8aa0b7";
+    ctx.fillRect(flagpole.x - 16,  flagpole.y + flagpole.poleH - 6, flagpole.baseW, flagpole.baseH);
+    ctx.fillStyle = "#b9cbe0";
+    ctx.fillRect(flagpole.x, flagpole.y, flagpole.poleW, flagpole.poleH);
+    ctx.fillStyle = "#ff3b7a";
+    ctx.fillRect(flagpole.x - 4, flagpole.y - 10, flagpole.poleW + 8, 10);
+
+    if (!flagpole.revealed) {
+      ctx.fillStyle = "#ff6ea0";
+      ctx.fillRect(flagpole.flagX, flagpole.flagY, 56, 26);
+      ctx.fillStyle = "rgba(255,255,255,.35)";
+      ctx.fillRect(flagpole.flagX + 6, flagpole.flagY + 6, 38, 4);
+
+      ctx.fillStyle = "rgba(255,255,255,.12)";
+      ctx.fillRect(flagpole.x - 160, flagpole.y + 170, 125, 34);
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.font = "900 12px system-ui, -apple-system, Arial";
+      ctx.fillText("FLAG →", flagpole.x - 125, flagpole.y + 192);
+      return;
+    }
+
+    const t = Math.min(1, flagpole.revealTime / 600);
+    const w = Math.floor(flagpole.flagW * t);
+    const h = Math.floor(flagpole.flagH * t);
+
+    const bx = flagpole.flagX;
+    const by = flagpole.flagY;
+
+    ctx.fillStyle = "rgba(88,166,255,.18)";
+    ctx.fillRect(bx, by, w, h);
+    ctx.strokeStyle = "rgba(88,166,255,.45)";
+    ctx.strokeRect(bx, by, w, h);
+
+    if (t >= 0.7) {
+      const padding = 12;
+      const textX = bx + padding;
+      const maxTextW = flagpole.flagW - padding * 2;
+
+      ctx.fillStyle = "rgba(255,255,255,.92)";
+      ctx.font = "750 12px system-ui, -apple-system, Arial";
+      ctx.fillText("DESTINATION UNLOCKED 🚆", textX, by + 22);
+
+      ctx.font = "800 16px system-ui, -apple-system, Arial";
+      ctx.fillStyle = "rgba(255,255,255,.98)";
+      const usedDestLines = drawWrappedText(ctx, DESTINATION, textX, by + 52, maxTextW, 26, 2);
+
+      if (DEST_NOTE && DEST_NOTE.trim()) {
+        const noteY = by + 52 + usedDestLines * 26 + 6;
+        ctx.font = "400 12px system-ui, -apple-system, Arial";
+        ctx.fillStyle = "rgba(255,255,255,.82)";
+        drawWrappedText(ctx, DEST_NOTE, textX, noteY, maxTextW, 18, 3);
+      }
+    }
+  }
+
+  function drawPlayer() {
+    const cx = player.x + player.w / 2;
+    const feetY = player.y + player.h;
+
+    const swing = Math.sin(player.runPhase) * 4;
+    const armSwing = swing * 0.7;
+    const legSwing = swing;
+
+    ctx.save();
+    ctx.translate(cx, 0);
+    ctx.scale(player.facing, 1);
+    ctx.translate(-cx, 0);
+
+    ctx.fillStyle = "#1f4fa3";
+    ctx.fillRect(cx - 10, feetY - 16 + (legSwing > 0 ? 1 : 0), 8, 14);
+    ctx.fillRect(cx + 2,  feetY - 16 + (legSwing < 0 ? 1 : 0), 8, 14);
+
+    ctx.fillStyle = "#6b3e1e";
+    ctx.fillRect(cx - 12, feetY - 2, 10, 4);
+    ctx.fillRect(cx + 2,  feetY - 2, 10, 4);
+
+    ctx.fillStyle = "#4a2c1d";
+    ctx.fillRect(cx - 14, feetY - 34, 28, 18);
+
+    ctx.fillStyle = "#ff7a18";
+    ctx.fillRect(cx - 14, feetY - 28, 28, 3);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - 14, feetY - 25, 28, 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 10px system-ui, -apple-system, Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("23", cx, feetY - 20);
+
+    ctx.fillStyle = "#4a2c1d";
+    ctx.fillRect(cx - 20, feetY - 32 + armSwing, 6, 14);
+    ctx.fillRect(cx + 14, feetY - 32 - armSwing, 6, 14);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - 21, feetY - 20 + armSwing, 8, 6);
+    ctx.fillRect(cx + 13, feetY - 20 - armSwing, 8, 6);
+
+    ctx.fillStyle = "#7a3f1d";
+    ctx.beginPath();
+    ctx.arc(cx, feetY - 46, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#000000";
+    ctx.beginPath();
+    ctx.arc(cx, feetY - 51, 12, Math.PI, 0);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(cx - 4, feetY - 48, 2, 0, Math.PI * 2);
+    ctx.arc(cx + 4, feetY - 48, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#000000";
+    ctx.beginPath();
+    ctx.arc(cx - 4, feetY - 48, 1, 0, Math.PI * 2);
+    ctx.arc(cx + 4, feetY - 48, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, feetY - 41, 5, 0, Math.PI);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    ctx.save();
+    ctx.translate(-cam.x, 0);
+    drawPlatforms();
+    drawTickets();
+    drawFlagpole();
+    drawPlayer();
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(40, now - last);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  reset(true);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
